@@ -11,8 +11,4 @@ contract MockToken is ERC20 {
     function mint(address account, uint256 value) public {
         _mint(account, value);
     }
-
-    function burn(address account, uint256 value) public {
-        _burn(account, value);
-    }
 }

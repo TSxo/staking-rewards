@@ -4,7 +4,7 @@ pragma solidity ^0.8.0;
 
 /// @title IDiscreteStakingRewards
 ///
-/// @notice The interface for `StakingRewards`.
+/// @notice The interface for `DiscreteStakingRewards`.
 interface IDiscreteStakingRewards {
     // =========================================================================
     // Events
@@ -61,7 +61,7 @@ interface IDiscreteStakingRewards {
 
     /// @notice Claims a user's pending rewards.
     ///
-    /// @dev Emits a `ClaimRewards` event.
+    /// @dev Emits a `ClaimRewards` event if anything is owed.
     function claimRewards() external;
 
     /// @notice Deposits reward tokens into the contract.
@@ -85,9 +85,9 @@ interface IDiscreteStakingRewards {
     /// @return The address of the staking token.
     function stakingToken() external view returns (address);
 
-    /// @notice Returns the address of the deposit token.
+    /// @notice Returns the address of the reward token.
     ///
-    /// @return The address of the deposit token.
+    /// @return The address of the reward token.
     function rewardToken() external view returns (address);
 
     /// @notice Returns the last stored cumulative reward index.
@@ -114,9 +114,9 @@ interface IDiscreteStakingRewards {
     /// @return The amount of tokens an account has staked.
     function balanceOf(address account) external view returns (uint256);
 
-    /// @notice Returns the amount of reward tokens deposited in this contract.
+    /// @notice Returns the amount of reward tokens this contract holds now.
     ///
-    /// @return the amount of reward tokens deposited in this contract.
+    /// @return The amount of reward tokens this contract holds now.
     function rewardBalance() external view returns (uint256);
 
     /// @notice Returns the amount of unclaimed reward tokens accrued by an account.

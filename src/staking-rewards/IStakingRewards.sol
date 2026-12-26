@@ -66,7 +66,7 @@ interface IStakingRewards {
 
     /// @notice Claims a user's pending rewards.
     ///
-    /// @dev Emits a `ClaimRewards` event.
+    /// @dev Emits a `ClaimRewards` event if anything is owed.
     function claimRewards() external;
 
     /// @notice Sets the reward period duration.
@@ -88,6 +88,7 @@ interface IStakingRewards {
     /// @dev Requirements:
     /// - Only callable by the contract owner.
     /// - Amount to deposit must be greater than zero.
+    /// - The new rate must not round down to zero.
     /// - Caller must have granted this contract sufficient allowance over the
     ///   reward token.
     ///
@@ -99,9 +100,9 @@ interface IStakingRewards {
     /// @return The address of the staking token.
     function stakingToken() external view returns (address);
 
-    /// @notice Returns the address of the deposit token.
+    /// @notice Returns the address of the reward token.
     ///
-    /// @return The address of the deposit token.
+    /// @return The address of the reward token.
     function rewardToken() external view returns (address);
 
     /// @notice Returns the duration, in seconds, for each reward distribution
@@ -123,10 +124,10 @@ interface IStakingRewards {
     /// @return The timestamp at which the active reward distribution period ends.
     function periodFinish() external view returns (uint256);
 
-    /// @notice Returns the timestamp at which the last global rewards update
-    /// occurred.
+    /// @notice Returns the time up to which rewards have been added to the
+    /// index: the last update, capped at the end of the period.
     ///
-    /// @return The timestamp at which the last global rewards update occurred.
+    /// @return The time up to which rewards have been added to the index.
     function lastUpdated() external view returns (uint256);
 
     /// @notice Returns the amount of rewards, per second, to emit.
@@ -158,9 +159,9 @@ interface IStakingRewards {
     /// @return The amount of tokens an account has staked.
     function balanceOf(address account) external view returns (uint256);
 
-    /// @notice Returns the amount of reward tokens deposited in this contract.
+    /// @notice Returns the amount of reward tokens this contract holds now.
     ///
-    /// @return the amount of reward tokens deposited in this contract.
+    /// @return The amount of reward tokens this contract holds now.
     function rewardBalance() external view returns (uint256);
 
     /// @notice Returns the timestamp at which rewards were last applicable.

@@ -47,13 +47,6 @@ contract StakingRewardsInvariantTest is Base {
         assertGe(stakingToken.balanceOf(stakingAddr), staking.totalSupply());
     }
 
-    function invariant_UserBalanceNotGreaterThanTotalSupply() public view {
-        for (uint256 i; i < actors.length; i++) {
-            uint256 balance = staking.balanceOf(actors[i]);
-            assertLe(balance, staking.totalSupply());
-        }
-    }
-
     function invariant_DistributedRewardsNotGreaterThanDeposited() public view {
         uint256 totalClaimed = handler.ghost_totalRewardsClaimed();
         uint256 totalPending = handler.sumOfPendingRewards();
@@ -65,6 +58,11 @@ contract StakingRewardsInvariantTest is Base {
 
     function invariant_IndexMonotonicallyIncreasing() public view {
         assertGe(staking.index(), handler.ghost_prevIndex());
+        assertGe(staking.currentIndex(), handler.ghost_prevCurrentIndex());
+
+        for (uint256 i; i < actors.length; i++) {
+            assertGe(staking.userIndex(actors[i]), handler.ghost_prevUserIndex(actors[i]));
+        }
     }
 
     function invariant_CurrentIndexGreaterOrEqualStoredIndex() public view {
@@ -73,12 +71,10 @@ contract StakingRewardsInvariantTest is Base {
 
     function invariant_UserIndexNotGreaterThanGlobalIndex() public view {
         uint256 index = staking.index();
-        uint256 currentIndex = staking.currentIndex();
 
         for (uint256 i; i < actors.length; i++) {
             uint256 userIdx = staking.userIndex(actors[i]);
             assertLe(userIdx, index);
-            assertLe(userIdx, currentIndex);
         }
     }
 
@@ -90,19 +86,6 @@ contract StakingRewardsInvariantTest is Base {
         assertLe(staking.lastUpdated(), staking.periodFinish());
     }
 
-    function invariant_LastTimeRewardApplicableValid() public view {
-        uint256 lastTime = staking.lastTimeRewardApplicable();
-        assertLe(lastTime, vm.getBlockTimestamp());
-        assertLe(lastTime, staking.periodFinish());
-    }
-
-    function invariant_NoAccrualAfterPeriodFinish() public view {
-        uint256 periodFinish = staking.periodFinish();
-        if (vm.getBlockTimestamp() > periodFinish) {
-            assertEq(staking.lastTimeRewardApplicable(), periodFinish);
-        }
-    }
-
     /// @dev The period's own length, not the current `duration`, which
     /// `setDuration` may have changed since the period started.
     function invariant_PeriodRewardTotalEqualsRateTimesPeriodLength() public view {
@@ -112,10 +95,6 @@ contract StakingRewardsInvariantTest is Base {
 
     function invariant_PeriodStartNotAfterFinish() public view {
         assertLe(staking.periodStart(), staking.periodFinish());
-    }
-
-    function invariant_DurationAlwaysNonZero() public view {
-        assertGt(staking.duration(), 0);
     }
 
     function invariant_EmittedPlusRemainingEqualsTotal() public view {

@@ -44,7 +44,8 @@ contract StakingRewardsMulti is Ownable, ReentrancyGuard, IStakingRewardsMulti {
         // The timestamp at which the active reward distribution period ends.
         uint256 periodFinish;
 
-        // The timestamp at which the last global rewards update occurred.
+        // The time up to which rewards have been added to `index`: the last
+        // update, capped at the end of the period.
         uint256 lastUpdated;
 
         // The amount of rewards, per second, to emit.

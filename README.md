@@ -42,6 +42,7 @@ pattern.
     - [The Global Index](#the-global-index)
     - [The Per-User Index](#the-per-user-index)
     - [Bringing It All Together](#bringing-it-all-together)
+    - [The Discrete Variant](#the-discrete-variant)
 - [Testing](#testing)
     - [Test Suites](#test-suites)
     - [Symbolic Checks](#symbolic-checks)
@@ -59,7 +60,7 @@ pattern.
 The dependencies are git submodules, so clone recursively:
 
 ```bash
-git clone --recursive git@github.com:TSxo/staking-rewards.git
+git clone --recursive https://github.com/TSxo/staking-rewards.git
 cd staking-rewards
 ```
 
@@ -93,7 +94,7 @@ Recipes are defined in the [`justfile`](./justfile); `just` lists them all.
 | `just test-ci`  | The same suites with the larger fuzz and invariant runs used in CI.     |
 | `just symbolic` | The symbolic checks (needs `z3`, provided by the Nix shell).            |
 | `just coverage` | An HTML coverage report for `src/`.                                     |
-| `just analysis` | Advisory Slither reports, written to `.local/`.                         |
+| `just analysis` | Advisory Slither report, written to `.local/`.                          |
 | `just mutate`   | Forge mutation testing over `src/`. Slow, so advisory and not in CI.    |
 
 Plain `forge build` and `forge test` work too.
@@ -153,8 +154,11 @@ across DeFi. For those familiar with other systems, what is referred to here as
 | Synthetix / Staking Rewards | `rewardPerToken`                                       |
 | Aave / Lending Markets      | `liquidityIndex`                                       |
 | Sushi MasterChef / MiniChef | `accSushiPerShare`                                     |
-| Curve-style Gauges          | `integrate_fraction`, `integrate_checkpoint_of` etc.   |
+| Curve-style Gauges          | `integrate_inv_supply`                                 |
 | General Literature          | Global Index, Reward Index, Stored Index, Accumulator. |
+
+Aave's is a close relative rather than the same thing. It compounds, so it
+multiplies where the others add.
 
 > [!TIP]
 > For a video walkthrough of the same formula with worked examples, see
@@ -335,18 +339,21 @@ based on the time elapsed since the last index update and the current reward
 emission rate:
 
 ```solidity
-// When no tokens are staked, rewards cannot accrue (division by zero).
-if (_totalSupply == 0) return _index;
+function currentIndex() public view returns (uint256) {
+    // With nothing staked, rewards cannot accrue.
+    if (_totalSupply == 0) return _index;
 
-uint256 dt = lastTimeRewardApplicable() - _lastUpdated;
-_index = _index + (_rate * dt * SCALE) / _totalSupply;
+    uint256 dt = lastTimeRewardApplicable() - _lastUpdated;
+    return _index + (_rate * dt * SCALE) / _totalSupply;
+}
 ```
 
 Where:
 
 - `lastTimeRewardApplicable()`: The current timestamp or the end of the reward
   period, whichever is earlier.
-- `_lastUpdated`: The timestamp of the last index update.
+- `_lastUpdated`: The timestamp of the last index update, capped at the end of
+  the period.
 - `_rate`: The reward emission rate $R$.
 - `_totalSupply`: The total staked tokens $T_t$.
 - `SCALE`: A scaling factor (e.g., $10^{18}$ ) to handle fixed-point arithmetic.
@@ -382,6 +389,7 @@ In Solidity:
 
 ```solidity
 _index = currentIndex();
+_lastUpdated = lastTimeRewardApplicable();
 
 uint256 pending = _pendingRewards[account];
 uint256 shares = _balances[account];
@@ -417,7 +425,8 @@ The complete algorithm works as follows:
 This approach gives us:
 
 - $O(1)$ complexity: No iteration over time periods.
-- Fair distribution: Each user receives exactly their proportional share.
+- Fair distribution: Each user receives their proportional share, less a little
+  rounding.
 - Gas efficiency: Updates happen only when users interact.
 
 > [!TIP]
@@ -425,8 +434,27 @@ This approach gives us:
 > arithmetic using state variables.
 >
 > The global index accumulates rewards emitted per staked token over time, and
-> each user's checkpoint lets them claim exactly the rewards that accrued while
-> they were staked.
+> each user's checkpoint lets them claim the rewards that accrued while they
+> were staked.
+
+### The Discrete Variant
+
+`DiscreteStakingRewards` has no rate and no period. The owner deposits rewards
+whenever there are some to share, and each deposit $A$ is split at once between
+everyone staked at that moment:
+
+```math
+I_{new} = I_{old} + \frac{ A }{ T }
+```
+
+In Solidity:
+
+```solidity
+_index += amount * SCALE / _totalSupply;
+```
+
+The per-user index works exactly as above. Only the global index differs: it
+moves when rewards are deposited rather than as time passes.
 
 ## Testing
 
@@ -436,7 +464,8 @@ is described here with what it can and cannot show.
 ### Test Suites
 
 - **Unit tests** in `test/unit/` cover each function's behavior and every revert
-  on hand-picked values, including regression tests for fixed bugs.
+  on hand-picked values, including regression tests for fixed bugs. A token that
+  calls back mid-transfer checks that no function can be re-entered.
 - **Fuzz tests** (`testFuzz_`) sit next to the unit tests and check the same
   properties for random inputs, one call at a time.
 - **Invariant tests** in `test/invariant/` run random sequences of stakes,
@@ -466,8 +495,10 @@ to a shorter sequence of calls.
 
 `test/symbolic/` uses Forge's native symbolic execution
 (`forge test --symbolic`, with functions prefixed `check_`). The solver bounds
-are set in `[profile.symbolic]`, so local and CI runs match. For every amount
-and time within the bounds stated in each check, they prove that:
+are set in `[profile.symbolic]`, so local and CI runs match. The checks cover
+`StakingRewards` only, and those on the indexes start from one fixed state: a
+running period with a single staker. For every amount and time within the bounds
+stated in each check, they prove that:
 
 - The stored index, the current index, and a user's index never decrease after a
   stake, claim, or deposit, and a user's index never passes the global one.
@@ -532,10 +563,7 @@ Additional notes on the core staking rewards algorithm:
   part-way through a period: the index cannot grow without stakers, but time
   still passes.
 
-- The exact proportional share in
-  [Bringing It All Together](#bringing-it-all-together) describes the model
-  without rounding. On chain, each share rounds down, as the next notes
-  describe.
+- On chain, each share rounds down, as the next notes describe.
 
 - The reward rate is rounded down when a deposit, plus any rewards remaining
   from the current period, is not evenly divisible by the duration. The excess
@@ -546,10 +574,11 @@ Additional notes on the core staking rewards algorithm:
   contract, so it never owes more than it holds, which the invariant suites
   check. Anyone can trigger an update, because a claim with nothing owed still
   updates the index. With an 18-decimal reward token the loss is negligible.
-  With a low-decimal reward, such as a 6-decimal stablecoin against a large
-  stake, frequent updates can round every increment to zero, so that no one
-  earns. `test_Checkpoints_FrequentUpdatesLoseRoundedAccrual` shows the effect.
-  A production version would carry the remainder forward or scale by the reward
+  With a low-decimal reward it may not be. At 7,000 USDC (6 decimals) a week and
+  one million 18-decimal tokens staked, an update every minute rounds every
+  increment to zero, so that no one earns.
+  `test_Checkpoints_FrequentUpdatesLoseRoundedAccrual` shows the effect. A
+  production version would carry the remainder forward or scale by the reward
   token's decimals.
 
 - Amounts are assumed to fit the checked intermediate `rate * elapsed * 1e18`,
@@ -589,7 +618,7 @@ Production systems may additionally require:
 - Upgradeability or migration pathways.
 - Additional accounting to track and recover reward tokens lost to rounding, or
   mechanisms to redistribute them in subsequent periods.
-- Gas optimization (e.g., for large user bases).
+- Gas optimization, such as for a long list of reward tokens.
 
 ## Disclaimer
 

@@ -37,8 +37,6 @@ contract StakingRewardsHandler is HandlerBase {
         _stakingToken = stakingToken;
         _rewardToken = rewardToken;
         _staking = staking;
-
-        ghost_prevIndex = _staking.index();
     }
 
     // =========================================================================
@@ -48,9 +46,11 @@ contract StakingRewardsHandler is HandlerBase {
     function stake(uint256 amount, uint256 actorSeed) public useActor(actorSeed) {
         amount = bound(amount, 1, MINT_AMOUNT);
 
+        _stakingToken.mint(currentActor, amount);
+        _stakingToken.approve(address(_staking), amount);
+
         _updateIndexes();
-        _stake(amount);
-        _assertIndexMonotonicity();
+        _staking.stake(amount);
     }
 
     function unstake(uint256 amount, uint256 actorSeed) public useActor(actorSeed) {
@@ -61,7 +61,6 @@ contract StakingRewardsHandler is HandlerBase {
 
         _updateIndexes();
         _staking.unstake(amount);
-        _assertIndexMonotonicity();
     }
 
     function claimRewards(uint256 actorSeed) public useActor(actorSeed) {
@@ -69,12 +68,8 @@ contract StakingRewardsHandler is HandlerBase {
 
         uint256 balBefore = _rewardToken.balanceOf(currentActor);
         _staking.claimRewards();
-        uint256 balAfter = _rewardToken.balanceOf(currentActor);
 
-        uint256 delta = balAfter - balBefore;
-        if (delta > 0) ghost_totalRewardsClaimed += delta;
-
-        _assertIndexMonotonicity();
+        ghost_totalRewardsClaimed += _rewardToken.balanceOf(currentActor) - balBefore;
     }
 
     function setDuration(uint256 duration) public useOwner {
@@ -83,8 +78,6 @@ contract StakingRewardsHandler is HandlerBase {
         _updateIndexes();
         duration = bound(duration, 1, 7 days);
         _staking.setDuration(duration);
-
-        _assertIndexMonotonicity();
     }
 
     function depositRewards(uint256 amount) public useOwner {
@@ -97,8 +90,6 @@ contract StakingRewardsHandler is HandlerBase {
         _staking.depositRewards(amount);
 
         ghost_totalRewardsDeposited += amount;
-
-        _assertIndexMonotonicity();
     }
 
     // =========================================================================
@@ -121,21 +112,9 @@ contract StakingRewardsHandler is HandlerBase {
     // Functions - Private
     // =========================================================================
 
-    function _stake(uint256 amount) private {
-        _stakingToken.mint(currentActor, amount);
-        _stakingToken.approve(address(_staking), amount);
-        _staking.stake(amount);
-    }
-
     function _updateIndexes() private {
         ghost_prevIndex = _staking.index();
         ghost_prevCurrentIndex = _staking.currentIndex();
         ghost_prevUserIndex[currentActor] = _staking.userIndex(currentActor);
-    }
-
-    function _assertIndexMonotonicity() private view {
-        assertGe(_staking.index(), ghost_prevIndex);
-        assertGe(_staking.currentIndex(), ghost_prevCurrentIndex);
-        assertGe(_staking.userIndex(currentActor), ghost_prevUserIndex[currentActor]);
     }
 }

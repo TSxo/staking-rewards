@@ -84,11 +84,6 @@ test-differential:
 test-ci:
     forge test --profile ci
 
-# Run named tests, e.g. just test-match "test_Stake.*".
-[group("test")]
-test-match pattern:
-    forge test --match-test {{ quote(pattern) }} -vv
-
 # Print a gas report for the three contracts.
 [group("test")]
 test-gas:
@@ -116,6 +111,7 @@ coverage-clean:
 # Print a summary and write LCOV for src/ only.
 [group("coverage")]
 coverage-run:
+    mkdir -p .local
     forge coverage --exclude-tests --no-match-coverage "^(lib|test)/" --report summary --report lcov --report-file {{ quote(lcov_path) }}
 
 # Generate HTML, retaining warnings for Forge's branch-data inconsistencies.
@@ -164,8 +160,6 @@ symbolic-replay artifact:
 
 # Advisory only: not part of `just qc` or CI.
 
-mutate_dir := ".local/mutation"
-
 # Forge 1.10 matches `--mutate-path` against absolute paths, so the pattern is
 # anchored at the project root; a relative `src/**/*.sol` matches nothing.
 sources := justfile_directory() / "src/**/*.sol"
@@ -180,37 +174,20 @@ mutate:
 mutate-contract pattern:
     forge test --mutate --mutate-contract {{ quote(pattern) }}
 
-# Mutate every source file and write the JSON report to .local/mutation/.
-[group("mutate")]
-mutate-json:
-    mkdir -p {{ quote(mutate_dir) }}
-    forge test --mutate --mutate-path {{ quote(sources) }} --json > {{ quote(mutate_dir + "/report.json") }}
-
 # ==============================================================================
 # Static Analysis
 # ==============================================================================
 
-# Advisory only: not part of `just qc` or CI. Reports go to an untracked
+# Advisory only: not part of `just qc` or CI. The report goes to an untracked
 # directory for triage.
 
 slither_dir := ".local/slither"
 
-# Run every advisory analysis.
-[group("analysis")]
-analysis: slither slither-json
-
 # Write Slither findings as a Markdown checklist for triage.
 [group("analysis")]
-slither:
+analysis:
     mkdir -p {{ quote(slither_dir) }}
     slither . --filter-paths "lib/|test/" --exclude-dependencies --fail-none --checklist > {{ quote(slither_dir + "/slither.md") }}
-
-# Write Slither findings as JSON with detector, severity, and source locations.
-[group("analysis")]
-slither-json:
-    mkdir -p {{ quote(slither_dir) }}
-    rm -f -- {{ quote(slither_dir + "/slither.json") }}
-    slither . --filter-paths "lib/|test/" --exclude-dependencies --fail-none --json {{ quote(slither_dir + "/slither.json") }}
 
 # ==============================================================================
 # Quality

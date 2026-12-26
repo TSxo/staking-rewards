@@ -3,10 +3,6 @@
 # ==============================================================================
 
 [profile.default]
-src = "src"
-out = "out"
-libs = ["lib"]
-
 solc_version = "0.8.39"
 evm_version = "osaka"
 optimizer = true
@@ -72,8 +68,8 @@ timeout = 60
 lint_on_build = false
 
 # Every flagged comparison in src/ is against the reward schedule, which is
-# time-based by design. A validator can shift a timestamp by seconds, which
-# shifts emission by the same few seconds and cannot move funds.
+# time-based by design. Where a block producer can shift a timestamp by
+# seconds, emission shifts by the same few seconds and no funds can move.
 exclude_lints = ["block-timestamp"]
 
 [fmt]

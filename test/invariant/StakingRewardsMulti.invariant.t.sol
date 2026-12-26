@@ -87,6 +87,7 @@ contract StakingRewardsMultiInvariantTest is Base {
         for (uint256 t; t < rewardTokens.length; t++) {
             address token = rewardTokens[t];
             assertGe(staking.index(token), handler.ghost_prevIndex(token));
+            assertGe(staking.currentIndex(token), handler.ghost_prevCurrentIndex(token));
             assertGe(staking.currentIndex(token), staking.index(token));
         }
     }

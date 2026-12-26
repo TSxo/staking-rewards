@@ -64,7 +64,8 @@ contract StakingRewards is Ownable, ReentrancyGuard, IStakingRewards {
     /// @dev The timestamp at which the active reward distribution period ends.
     uint256 private _periodFinish;
 
-    /// @dev The timestamp at which the last global rewards update occurred.
+    /// @dev The time up to which rewards have been added to `_index`: the last
+    /// update, capped at the end of the period.
     uint256 private _lastUpdated;
 
     /// @dev The amount of rewards, per second, to emit.
@@ -173,21 +174,17 @@ contract StakingRewards is Ownable, ReentrancyGuard, IStakingRewards {
 
         _updateRewards(address(0));
 
-        uint256 cachedRate = _rate;
-        uint256 cachedDuration = _duration;
-
         if (block.timestamp >= _periodFinish) {
-            cachedRate = amount / cachedDuration;
+            _rate = amount / _duration;
         } else {
-            uint256 remaining = cachedRate * (_periodFinish - block.timestamp);
-            cachedRate = (remaining + amount) / cachedDuration;
+            uint256 remaining = _rate * (_periodFinish - block.timestamp);
+            _rate = (remaining + amount) / _duration;
         }
 
-        Assert.notZero(cachedRate);
+        Assert.notZero(_rate);
 
-        _rate = cachedRate;
         _periodStart = block.timestamp;
-        _periodFinish = block.timestamp + cachedDuration;
+        _periodFinish = block.timestamp + _duration;
         _lastUpdated = block.timestamp;
 
         _checkedTransferIn(REWARD_TOKEN, amount);

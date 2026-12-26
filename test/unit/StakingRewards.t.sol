@@ -2,11 +2,16 @@
 
 pragma solidity 0.8.39;
 
+import { Ownable } from "@openzeppelin/contracts/access/Ownable.sol";
+import { ReentrancyGuard } from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import { stdError } from "forge-std/Test.sol";
+
 import { StakingRewards } from "src/staking-rewards/StakingRewards.sol";
 import { Assert } from "src/utils/Assert.sol";
 
 import { Base } from "test/Base.t.sol";
 import { MockFeeToken } from "test/mocks/MockFeeToken.sol";
+import { MockReentrantToken } from "test/mocks/MockReentrantToken.sol";
 
 interface TestEvents {
     event Stake(address indexed user, uint256 amount);
@@ -58,6 +63,11 @@ contract StakingRewardsTest is Base, TestEvents {
         assertEq(staking.index(), 0);
         assertEq(staking.totalSupply(), 0);
         assertEq(staking.rewardBalance(), 0);
+    }
+
+    function test_RevertWhen_Constructor_OwnerIsZeroAddress() public {
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableInvalidOwner.selector, address(0)));
+        new StakingRewards(address(0), stakingTokenAddr, rewardTokenAddr, DURATION);
     }
 
     function test_RevertWhen_Constructor_StakingTokenIsZeroAddress() public {
@@ -149,14 +159,19 @@ contract StakingRewardsTest is Base, TestEvents {
         staking.unstake(0);
     }
 
+    /// @dev Bob's stake keeps the total supply above the amount, so only the
+    /// check on Alice's own balance can stop her.
     function test_RevertWhen_Unstake_AmountExceedsBalance() public {
         uint256 amount = 100 * SCALE;
 
         vm.prank(alice);
         staking.stake(amount);
 
+        vm.prank(bob);
+        staking.stake(amount);
+
         vm.prank(alice);
-        vm.expectRevert(); // Arithmetic underflow
+        vm.expectRevert(stdError.arithmeticError);
         staking.unstake(amount + 1);
     }
 
@@ -194,17 +209,37 @@ contract StakingRewardsTest is Base, TestEvents {
         assertEq(staking.periodFinish(), vm.getBlockTimestamp() + DURATION);
         assertEq(staking.lastUpdated(), vm.getBlockTimestamp());
         assertEq(rewardToken.balanceOf(stakingAddr), amount);
+        assertEq(staking.rewardBalance(), amount);
     }
 
+    /// @dev Mid-period, as a zero deposit would then restart the period at a
+    /// lower rate.
     function test_RevertWhen_DepositRewards_AmountIsZero() public {
+        vm.prank(owner);
+        staking.depositRewards(700 * SCALE);
+
+        vm.warp(vm.getBlockTimestamp() + 1 days);
+
         vm.prank(owner);
         vm.expectRevert(Assert.Assert__Zero.selector);
         staking.depositRewards(0);
     }
 
+    /// @dev A deposit below one base unit per second rounds the rate to zero.
+    /// The smallest accepted deposit is `DURATION`.
+    function test_RevertWhen_DepositRewards_TooSmallToSetRate() public {
+        vm.prank(owner);
+        vm.expectRevert(Assert.Assert__Zero.selector);
+        staking.depositRewards(DURATION - 1);
+
+        vm.prank(owner);
+        staking.depositRewards(DURATION);
+        assertEq(staking.rate(), 1);
+    }
+
     function test_RevertWhen_DepositRewards_CallerIsNotOwner() public {
         vm.prank(alice);
-        vm.expectRevert();
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, alice));
         staking.depositRewards(100 * SCALE);
     }
 
@@ -261,6 +296,12 @@ contract StakingRewardsTest is Base, TestEvents {
         vm.prank(owner);
         vm.expectRevert(Assert.Assert__GtFailed.selector);
         staking.setDuration(14 days);
+
+        // The second of `periodFinish` still belongs to the period.
+        vm.warp(staking.periodFinish());
+        vm.prank(owner);
+        vm.expectRevert(Assert.Assert__GtFailed.selector);
+        staking.setDuration(14 days);
     }
 
     function test_RevertWhen_SetDuration_DurationIsZero() public {
@@ -271,7 +312,7 @@ contract StakingRewardsTest is Base, TestEvents {
 
     function test_RevertWhen_SetDuration_CallerIsNotOwner() public {
         vm.prank(alice);
-        vm.expectRevert();
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, alice));
         staking.setDuration(14 days);
     }
 
@@ -307,6 +348,32 @@ contract StakingRewardsTest is Base, TestEvents {
         assertEq(staking.pendingRewards(bob), secondDayEarned);
     }
 
+    /// @dev Every update settles the account again, and none may lose what an
+    /// earlier one stored.
+    function test_PendingRewards_KeptAcrossUpdates() public {
+        vm.prank(owner);
+        staking.depositRewards(700 * SCALE);
+
+        vm.prank(alice);
+        staking.stake(100 * SCALE);
+
+        vm.warp(vm.getBlockTimestamp() + 1 days);
+
+        uint256 pending = staking.pendingRewards(alice);
+        assertGt(pending, 0);
+
+        vm.startPrank(alice);
+        staking.stake(SCALE);
+        assertEq(staking.pendingRewards(alice), pending);
+
+        staking.stake(SCALE);
+        assertEq(staking.pendingRewards(alice), pending);
+
+        staking.unstake(SCALE);
+        assertEq(staking.pendingRewards(alice), pending);
+        vm.stopPrank();
+    }
+
     function test_ClaimRewards_TransfersAndResetsPending() public {
         uint256 rewardAmount = (700 * SCALE) / DURATION * DURATION;
         uint256 stakeAmount = 100 * SCALE;
@@ -333,10 +400,36 @@ contract StakingRewardsTest is Base, TestEvents {
         assertEq(staking.userIndex(alice), staking.index());
     }
 
+    /// @dev Rewards already earned stay claimable once the last staker leaves.
+    function test_ClaimRewards_AfterFullUnstake() public {
+        vm.prank(owner);
+        staking.depositRewards(700 * SCALE);
+
+        vm.prank(alice);
+        staking.stake(100 * SCALE);
+
+        vm.warp(vm.getBlockTimestamp() + 1 days);
+
+        uint256 pending = staking.pendingRewards(alice);
+        assertGt(pending, 0);
+
+        vm.startPrank(alice);
+        staking.unstake(100 * SCALE);
+        staking.claimRewards();
+        vm.stopPrank();
+
+        assertEq(staking.totalSupply(), 0);
+        assertEq(rewardToken.balanceOf(alice), pending);
+    }
+
     function test_ClaimRewards_NoopIfZero() public {
+        vm.recordLogs();
+
         vm.prank(alice);
         staking.claimRewards();
-        assertEq(rewardToken.balanceOf(alice), 0);
+
+        // No transfer and no event.
+        assertEq(vm.getRecordedLogs().length, 0);
     }
 
     function testFuzz_PendingRewards(uint256 stake1, uint256 stake2, uint256 time) public {
@@ -400,6 +493,72 @@ contract StakingRewardsTest is Base, TestEvents {
     }
 
     // =========================================================================
+    // Test - Reentrancy
+    // =========================================================================
+
+    function test_RevertWhen_Stake_Reentered() public {
+        (StakingRewards c, MockReentrantToken stake,) = _deployReentrant();
+        stake.arm(address(c), abi.encodeWithSignature("claimRewards()"));
+
+        vm.prank(alice);
+        vm.expectRevert(ReentrancyGuard.ReentrancyGuardReentrantCall.selector);
+        c.stake(SCALE);
+    }
+
+    function test_RevertWhen_Unstake_Reentered() public {
+        (StakingRewards c, MockReentrantToken stake,) = _deployReentrant();
+        stake.arm(address(c), abi.encodeWithSignature("claimRewards()"));
+
+        vm.prank(alice);
+        vm.expectRevert(ReentrancyGuard.ReentrancyGuardReentrantCall.selector);
+        c.unstake(SCALE);
+    }
+
+    function test_RevertWhen_ClaimRewards_Reentered() public {
+        (StakingRewards c,, MockReentrantToken reward) = _deployReentrant();
+        reward.arm(address(c), abi.encodeWithSignature("claimRewards()"));
+
+        vm.prank(alice);
+        vm.expectRevert(ReentrancyGuard.ReentrancyGuardReentrantCall.selector);
+        c.claimRewards();
+    }
+
+    function test_RevertWhen_DepositRewards_Reentered() public {
+        (StakingRewards c,, MockReentrantToken reward) = _deployReentrant();
+        reward.arm(address(c), abi.encodeWithSignature("claimRewards()"));
+
+        vm.prank(owner);
+        vm.expectRevert(ReentrancyGuard.ReentrancyGuardReentrantCall.selector);
+        c.depositRewards(700 * SCALE);
+    }
+
+    /// @dev Deploys the contract over two tokens that can call back into it, with
+    /// Alice staked and owed rewards. The tokens start unarmed.
+    function _deployReentrant()
+        private
+        returns (StakingRewards c, MockReentrantToken stake, MockReentrantToken reward)
+    {
+        stake = new MockReentrantToken();
+        reward = new MockReentrantToken();
+        c = new StakingRewards(owner, address(stake), address(reward), DURATION);
+
+        stake.mint(alice, MINT_AMOUNT);
+        reward.mint(owner, MINT_AMOUNT);
+
+        vm.startPrank(alice);
+        stake.approve(address(c), MINT_AMOUNT);
+        c.stake(100 * SCALE);
+        vm.stopPrank();
+
+        vm.startPrank(owner);
+        reward.approve(address(c), MINT_AMOUNT);
+        c.depositRewards(700 * SCALE);
+        vm.stopPrank();
+
+        vm.warp(vm.getBlockTimestamp() + 1 days);
+    }
+
+    // =========================================================================
     // Test - Views
     // =========================================================================
 
@@ -430,7 +589,7 @@ contract StakingRewardsTest is Base, TestEvents {
         assertEq(staking.currentIndex(), expectedIndex);
     }
 
-    function test_RewardPeriodActive() public {
+    function test_PeriodRewardActive() public {
         vm.prank(owner);
         staking.depositRewards(700 * SCALE);
 
@@ -439,6 +598,10 @@ contract StakingRewardsTest is Base, TestEvents {
 
         // Halfway through: still active.
         vm.warp(vm.getBlockTimestamp() + staking.duration() / 2);
+        assertTrue(staking.periodRewardActive());
+
+        // At the finish: still active.
+        vm.warp(staking.periodFinish());
         assertTrue(staking.periodRewardActive());
 
         // After finish: inactive.
