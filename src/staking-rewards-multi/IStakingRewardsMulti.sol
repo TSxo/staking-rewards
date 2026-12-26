@@ -59,8 +59,9 @@ interface IStakingRewardsMulti {
     /// @dev Requirements:
     /// - Only callable by the contract owner.
     /// - The reward token cannot be the zero address.
+    /// - The reward token cannot be the staking token.
     /// - The initial duration cannot be zero.
-    /// - There must no existing configuration for the token.
+    /// - There must be no existing configuration for the token.
     ///
     /// Emits an `AddReward` event.
     function addReward(address token, uint256 initialDuration) external;
@@ -91,12 +92,12 @@ interface IStakingRewardsMulti {
     ///
     /// @param token The reward token to claim.
     ///
-    /// @dev Emits a `ClaimRewards` event.
+    /// @dev Emits a `ClaimRewards` event if anything is owed.
     function claimRewards(address token) external;
 
     /// @notice Claims all a user's pending rewards.
     ///
-    /// @dev Emits a `ClaimRewards` event.
+    /// @dev Emits a `ClaimRewards` event for each token that is owed.
     function claimRewards() external;
 
     /// @notice Sets a reward period duration.
@@ -106,6 +107,7 @@ interface IStakingRewardsMulti {
     ///
     /// @dev Requirements:
     /// - Only callable by the contract owner.
+    /// - The reward token must be supported.
     /// - Only callable when no reward period is active for the given token.
     /// - The new duration must be greater than zero.
     ///
@@ -121,6 +123,7 @@ interface IStakingRewardsMulti {
     /// - Only callable by the contract owner.
     /// - The reward token must be supported.
     /// - Amount to deposit must be greater than zero.
+    /// - The new rate must not round down to zero.
     /// - Caller must have granted this contract sufficient allowance over the
     ///   reward token.
     ///
@@ -132,7 +135,7 @@ interface IStakingRewardsMulti {
     /// @return The address of the staking token.
     function stakingToken() external view returns (address);
 
-    /// @notice Returns the all supported reward token addresses.
+    /// @notice Returns all supported reward token addresses.
     ///
     /// @return All supported reward token addresses.
     function rewardTokens() external view returns (address[] memory);
@@ -163,13 +166,12 @@ interface IStakingRewardsMulti {
     /// @return The timestamp at which the reward token's distribution period ends.
     function periodFinish(address token) external view returns (uint256);
 
-    /// @notice Returns the timestamp at which the reward token's last global
-    /// update occurred.
+    /// @notice Returns the time up to which rewards have been added to the
+    /// reward token's index: the last update, capped at the end of the period.
     ///
     /// @param token The reward token.
     ///
-    /// @return The timestamp at which the reward token's last global update
-    /// occurred.
+    /// @return The time up to which rewards have been added to the index.
     function lastUpdated(address token) external view returns (uint256);
 
     /// @notice Returns the amount of rewards, per second, to emit.
@@ -206,11 +208,11 @@ interface IStakingRewardsMulti {
     /// @return The amount of tokens an account has staked.
     function balanceOf(address account) external view returns (uint256);
 
-    /// @notice Returns the amount of reward tokens deposited in this contract.
+    /// @notice Returns the amount of reward tokens this contract holds now.
     ///
     /// @param token The reward token.
     ///
-    /// @return the amount of reward tokens deposited in this contract.
+    /// @return The amount of reward tokens this contract holds now.
     function rewardBalance(address token) external view returns (uint256);
 
     /// @notice Returns the timestamp at which rewards were last applicable.

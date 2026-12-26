@@ -2,54 +2,26 @@
 
 pragma solidity 0.8.39;
 
-import { ERC20 } from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
+import { MockToken } from "./MockToken.sol";
 
-/// @dev A simple mock ERC20 fee-on-transfer token to be used only for testing.
-contract MockFeeToken is ERC20 {
+/// @dev A mock ERC20 token that takes a fee on every transfer, to be used only
+/// for testing.
+contract MockFeeToken is MockToken {
     uint256 constant BPS = 10_000;
 
-    address public feeRecipient;
-    uint256 public feeBps;
+    address private immutable FEE_RECIPIENT;
+    uint256 private immutable FEE_BPS;
 
-    constructor(address feeRecipient_, uint256 feeBps_) ERC20("MockFee", "FEE") {
-        feeRecipient = feeRecipient_;
-        feeBps = feeBps_;
+    constructor(address feeRecipient, uint256 feeBps) {
+        FEE_RECIPIENT = feeRecipient;
+        FEE_BPS = feeBps;
     }
 
-    function mint(address account, uint256 value) public {
-        _mint(account, value);
-    }
+    /// @dev Minting is free, so that tests start from round balances.
+    function _update(address from, address to, uint256 value) internal override {
+        uint256 fee = from == address(0) ? 0 : (value * FEE_BPS) / BPS;
 
-    function burn(address account, uint256 value) public {
-        _burn(account, value);
-    }
-
-    function transfer(address to, uint256 value) public override returns (bool) {
-        address owner = _msgSender();
-        _handle(owner, to, value);
-        return true;
-    }
-
-    function transferFrom(address from, address to, uint256 value) public override returns (bool) {
-        address spender = _msgSender();
-
-        _spendAllowance(from, spender, value);
-        _handle(from, to, value);
-
-        return true;
-    }
-
-    function transferFee(uint256 value) public view returns (uint256, uint256) {
-        uint256 fee = (value * feeBps) / BPS;
-        uint256 remaining = value - fee;
-
-        return (fee, remaining);
-    }
-
-    function _handle(address from, address to, uint256 value) private {
-        (uint256 fee, uint256 remaining) = transferFee(value);
-
-        _transfer(from, feeRecipient, fee);
-        _transfer(from, to, remaining);
+        super._update(from, FEE_RECIPIENT, fee);
+        super._update(from, to, value - fee);
     }
 }

@@ -50,7 +50,6 @@ contract StakingRewardsMultiHandler is HandlerBase {
 
         _recordIndexes();
         _staking.stake(amount);
-        _assertIndexMonotonicity();
     }
 
     function unstake(uint256 amount, uint256 actorSeed) public useActor(actorSeed) {
@@ -61,7 +60,6 @@ contract StakingRewardsMultiHandler is HandlerBase {
 
         _recordIndexes();
         _staking.unstake(amount);
-        _assertIndexMonotonicity();
     }
 
     /// @dev Claims one reward token.
@@ -71,7 +69,6 @@ contract StakingRewardsMultiHandler is HandlerBase {
 
         _recordIndexes();
         _staking.claimRewards(address(token));
-        _assertIndexMonotonicity();
 
         ghost_totalRewardsClaimed[address(token)] += token.balanceOf(currentActor) - balBefore;
     }
@@ -85,7 +82,6 @@ contract StakingRewardsMultiHandler is HandlerBase {
 
         _recordIndexes();
         _staking.claimRewards();
-        _assertIndexMonotonicity();
 
         for (uint256 i; i < _rewardTokens.length; i++) {
             MockToken token = _rewardTokens[i];
@@ -101,7 +97,6 @@ contract StakingRewardsMultiHandler is HandlerBase {
 
         _recordIndexes();
         _staking.setDuration(address(token), newDuration);
-        _assertIndexMonotonicity();
     }
 
     function depositRewards(uint256 tokenSeed, uint256 amount) public useOwner {
@@ -113,7 +108,6 @@ contract StakingRewardsMultiHandler is HandlerBase {
 
         _recordIndexes();
         _staking.depositRewards(address(token), amount);
-        _assertIndexMonotonicity();
 
         ghost_totalRewardsDeposited[address(token)] += amount;
     }
@@ -147,14 +141,6 @@ contract StakingRewardsMultiHandler is HandlerBase {
             address token = address(_rewardTokens[i]);
             ghost_prevIndex[token] = _staking.index(token);
             ghost_prevCurrentIndex[token] = _staking.currentIndex(token);
-        }
-    }
-
-    function _assertIndexMonotonicity() private view {
-        for (uint256 i; i < _rewardTokens.length; i++) {
-            address token = address(_rewardTokens[i]);
-            assertGe(_staking.index(token), ghost_prevIndex[token]);
-            assertGe(_staking.currentIndex(token), ghost_prevCurrentIndex[token]);
         }
     }
 }

@@ -15,7 +15,7 @@ import { IDiscreteStakingRewards } from "./IDiscreteStakingRewards.sol";
 /// @author TSxo
 /// @author Modified from Cyfrin (https://www.cyfrin.io/glossary/discrete-staking-rewards-solidity-code-example)
 ///
-/// @notice A modern reference implementation of the DiscreteStakingRewards contract.
+/// @notice A modern reference implementation of discrete staking rewards.
 ///
 /// @dev This contract implements the core mechanics of proportional staking
 /// rewards distribution.

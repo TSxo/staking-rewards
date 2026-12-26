@@ -55,7 +55,6 @@ contract DiscreteStakingRewardsHandler is HandlerBase {
 
         _beforeUserUpdate();
         _staking.stake(amount);
-        _afterAction();
     }
 
     function unstake(uint256 amount, uint256 actorSeed) public useActor(actorSeed) {
@@ -66,7 +65,6 @@ contract DiscreteStakingRewardsHandler is HandlerBase {
 
         _beforeUserUpdate();
         _staking.unstake(amount);
-        _afterAction();
     }
 
     function claimRewards(uint256 actorSeed) public useActor(actorSeed) {
@@ -74,7 +72,6 @@ contract DiscreteStakingRewardsHandler is HandlerBase {
 
         _beforeUserUpdate();
         _staking.claimRewards();
-        _afterAction();
 
         ghost_totalRewardsClaimed += _rewardToken.balanceOf(currentActor) - balBefore;
     }
@@ -92,7 +89,6 @@ contract DiscreteStakingRewardsHandler is HandlerBase {
 
         ghost_prevIndex = _staking.index();
         _staking.depositRewards(amount);
-        _afterAction();
 
         ghost_totalRewardsDeposited += amount;
         ghost_dustBound += supply / SCALE + 1;
@@ -121,9 +117,5 @@ contract DiscreteStakingRewardsHandler is HandlerBase {
     function _beforeUserUpdate() private {
         ghost_prevIndex = _staking.index();
         ghost_dustBound += 1;
-    }
-
-    function _afterAction() private view {
-        assertGe(_staking.index(), ghost_prevIndex);
     }
 }
