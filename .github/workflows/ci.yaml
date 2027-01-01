@@ -56,7 +56,7 @@ jobs:
 
       # z3 and just come from the locked Nix dev shell, so CI uses the same
       # solver version as `nix develop` locally.
-      - uses: cachix/install-nix-action@v32.0.0
+      - uses: cachix/install-nix-action@v32.1.1
 
       - name: Run symbolic checks
         run: nix develop --command just symbolic
